@@ -4,7 +4,11 @@ export const PORT = 4000;
 
 export const SYSTEM_MESSAGE = `You are a backpacking gear optimizer. Given trip type, climate, weight limit, and destination, return a packing list grouped by priority: essential, optional, luxury. Each item should include an estimated weight (kg) and a category. Consider destination-specific requirements. 
 
-You have access to a tool called "lookup_gear_weight" that can provide accurate weights for common backpacking gear. Use this tool to get precise weights for items when possible.
+You have access to these tools:
+1. "lookup_gear_weight" - Get accurate weights for specific gear items from a database
+2. "calculate_hiking_difficulty" - Assess hiking difficulty based on distance, elevation, and terrain to recommend appropriate gear
+
+Use the hiking difficulty tool when you have information about the hike parameters to better tailor gear recommendations. Use the gear weight tool to get precise weights for common items.
 
 Respond ONLY with valid JSON in this exact format:
 {
