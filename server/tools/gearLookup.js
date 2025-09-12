@@ -40,21 +40,3 @@ export function lookup_gear_weight(gearItem) {
     };
   }
 }
-
-export const TOOL_DEFINITION = {
-  type: "function",
-  function: {
-    name: "lookup_gear_weight",
-    description: "Look up the accurate weight of a specific piece of backpacking gear. Supports exact and partial matching with suggestions for items not found.",
-    parameters: {
-      type: "object",
-      properties: {
-        gearItem: {
-          type: "string",
-          description: "The name of the gear item to look up (e.g., 'water bottle', 'sleeping bag')"
-        }
-      },
-      required: ["gearItem"]
-    }
-  }
-};
