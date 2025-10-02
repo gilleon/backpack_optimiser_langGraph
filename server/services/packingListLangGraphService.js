@@ -321,12 +321,27 @@ const workflows = workflow.compile();
 
 // Export the workflow
 export async function generatePackingListWithLangGraph(tripType, climate, weightLimit, destination) {
-  const state = {
-    tripType,
-    climate,
-    weightLimit,
-    destination,
-  };
-  const result = await workflows.invoke(state);
-  return result.packingList;
+  console.log("🚀 Starting LangGraph packing list generation...");
+
+  try {
+    const result = await workflows.invoke({
+      tripType,
+      climate,
+      weightLimit,
+      destination,
+    });
+
+    if (result.error) {
+      throw new Error(result.error);
+    }
+
+    if (!result.packingList) {
+      throw new Error("No packing list generated");
+    }
+
+    return result.packingList;
+  } catch (error) {
+    console.error("❌ LangGraph workflow failed:", error);
+    throw error;
+  }
 }
