@@ -1,5 +1,5 @@
 import express from "express";
-import { generatePackingList } from '../services/packingListService.js';
+import { generatePackingListWithLangGraph } from '../services/packingListLangGraphService.js';
 
 const router = express.Router();
 
@@ -9,7 +9,7 @@ router.post("/api/packing-list", async (req, res) => {
   try {
     console.log("Processing packing list request...");
     
-    const packingList = await generatePackingList(tripType, climate, weightLimit, destination);
+    const packingList = await generatePackingListWithLangGraph(tripType, climate, weightLimit, destination);
     
     console.log("Packing list generated successfully");
     res.json(packingList);
