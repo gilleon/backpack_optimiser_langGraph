@@ -1,26 +1,27 @@
 # Backpack Optimizer 🎒
 
-A React-based web application that generates personalized packing lists for hiking and outdoor adventures using AI recommendations with advanced tool calling capabilities for gear optimization, hiking difficulty assessment, and weather analysis.
+A React-based web application that generates personalized packing lists for hiking and outdoor adventures using AI recommendations with LangGraph-based stateful agent architecture for advanced gear optimization and hiking assessment.
 
 ![Backpack Optimizer Demo](./public/bcktrip.gif)
 
 ## Overview
 
-The Backpack Optimizer helps outdoor enthusiasts pack efficiently by providing AI-generated packing recommendations based on trip type, climate conditions, destination, and weight constraints. Users can track which items they already own and see real-time weight calculations.
+The Backpack Optimizer helps outdoor enthusiasts pack efficiently by providing AI-generated packing recommendations through a sophisticated graph-based agent system. The application processes trip parameters through multiple specialized nodes to deliver comprehensive packing suggestions.
 
 ## Features
 
 ### Core Features
+- **Stateful Agent Architecture**: LangGraph-powered workflow for intelligent decision making
+- **Graph-Based Processing**: Multi-node system for specialized task handling
 - **Smart Recommendations**: AI-powered packing suggestions based on trip parameters
-- **Weight Tracking**: Real-time calculation of total and owned item weights with accurate gear database
+- **Weight Tracking**: Real-time calculation of total and owned item weights
 - **Interactive Checklist**: Mark items you already own with visual feedback
-- **Categorized Items**: Items grouped by Essential, Optional, and Luxury categories
-- **Responsive Design**: Works seamlessly on desktop and mobile devices
 
-### Advanced AI Tools
-- **🏔️ Hiking Difficulty Analysis**: Calculates difficulty scores based on distance, elevation gain, and terrain type
-- **⚖️ Accurate Gear Weights**: Database lookup for precise gear weights to optimize pack weight
-- **📊 Comprehensive Trip Summary**: Displays difficulty level, weather considerations, and gear recommendations
+### Advanced AI Architecture
+- **🔄 State Management**: Robust state handling across processing nodes
+- **📊 Workflow Graphs**: Defined processing paths with START and END nodes
+- **🛠️ Structured Tools**: Schema-validated tool definitions for reliability
+- **🔗 Connected Processing**: Seamless data flow between agent components
 
 ## Tech Stack
 
@@ -32,36 +33,32 @@ The Backpack Optimizer helps outdoor enthusiasts pack efficiently by providing A
 
 ### Backend
 - **Node.js** with Express
-- **Ollama LLM** (gpt-oss:120b model) for AI recommendations
-- **Tool Calling Architecture** for specialized functions
+- **LangGraph Framework** for agent architecture
+- **Ollama LLM** (gpt-oss:120b model)
+- **Zod** for schema validation
 
-## AI Tool System
+## Agent Architecture
 
-The application uses three specialized tools for enhanced recommendations:
+The application uses a LangGraph-based agent system with multiple processing nodes:
 
-### 1. Gear Weight Lookup
-- Provides accurate weights for outdoor gear items
-- Supports exact and partial matching with suggestions
-- Essential for precise weight planning
+### Graph Nodes
+- **Difficulty Assessment Node**: Analyzes trip parameters
+- **Gear Optimization Node**: Processes weight and item selection
+- **State Management**: Maintains context across processing steps
 
-### 2. Hiking Difficulty Calculator
-- Analyzes distance, elevation gain, and terrain type
-- Returns difficulty score (1-15+) and level (Easy/Moderate/Difficult/Expert)
-- Provides gear recommendations based on difficulty
-- Includes safety considerations and trip factors
 
 ## API Endpoints
 
 | Method | Endpoint | Description | Request Body |
 |--------|----------|-------------|--------------|
-| `POST` | `/api/packing-list` | Generate personalized packing list with AI analysis | `{ tripType, climate, weightLimit, destination }` |
-
+| `POST` | `/api/packing-list` | Generate optimized packing list using LangGraph agent | `{ tripType, climate, weightLimit, destination }` |
 
 ## Installation & Setup
 
 ### Prerequisites
 - Node.js 16+ and npm
 - Ollama with gpt-oss:120b model
+- LangGraph dependencies
 
 ### Backend Setup
 1. **Clone the repository**
@@ -72,7 +69,7 @@ The application uses three specialized tools for enhanced recommendations:
 
 2. **Install dependencies**
    ```bash
-   npm install
+   npm install @langchain/langgraph @langchain/ollama zod
    ```
 
 3. **Start the development server**
@@ -82,4 +79,3 @@ The application uses three specialized tools for enhanced recommendations:
 
 4. **Open in browser**
    Navigate to `http://localhost:3000`
-
