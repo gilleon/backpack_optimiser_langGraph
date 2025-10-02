@@ -5,7 +5,6 @@ import { ChatOllama } from "@langchain/ollama";
 import { lookup_gear_weight } from "../tools/gearLookup.js";
 import { calculate_hiking_difficulty } from "../tools/hikingDifficulty.js";
 import { SYSTEM_MESSAGE } from "../config/constants.js";
-import { tr } from "zod/v4/locales";
 
 // Initialize Ollama
 const ollama = new ChatOllama({
@@ -13,99 +12,94 @@ const ollama = new ChatOllama({
   model: "gpt-oss:120b",
 });
 
-// Robust JSON extraction function
+// Enhanced JSON extraction with better error handling
 function extractJSON(content) {
+  console.log("🔍 Extracting JSON from content length:", content.length);
 
-  // Remove markdown code blocks
-  let cleanContent = content.replace(/```json\s*/g, "").replace(/```\s*/g, "");
+  const cleanContent = content
+    .replace(/```json\s*/g, "")
+    .replace(/```\s*/g, "");
 
-  // Find the first { and last } to extract JSON
   const firstBrace = cleanContent.indexOf("{");
   const lastBrace = cleanContent.lastIndexOf("}");
 
   if (firstBrace === -1 || lastBrace === -1 || firstBrace >= lastBrace) {
+    console.log(
+      "❌ No valid JSON braces found in:",
+      cleanContent.substring(0, 200)
+    );
     throw new Error("No valid JSON structure found in response");
   }
 
-  cleanContent = cleanContent.substring(firstBrace, lastBrace + 1);
+  const jsonStr = cleanContent.substring(firstBrace, lastBrace + 1);
+  console.log("🧹 Extracted JSON preview:", jsonStr.substring(0, 100) + "...");
 
   try {
-    return JSON.parse(cleanContent);
-  } catch (parseError) {
-    throw new Error(`JSON parsing failed: ${parseError.message}`);
+    return JSON.parse(jsonStr);
+  } catch (error) {
+    console.log("❌ JSON parse error:", error.message);
+    console.log("Content:", jsonStr.substring(0, 200));
+    throw new Error(`JSON parsing failed: ${error.message}`);
   }
 }
 
-// Define StructuredTool instances
+// Tool definitions
 class GearWeightLookupTool extends StructuredTool {
   name = "lookup_gear_weight";
   description =
-    "Look up the actual weight of ONE specific outdoor gear item from a database. Call this tool multiple times for multiple items, do not batch them together.";
-
+    "Look up the weight of ONE specific gear item. Call multiple times for multiple items.";
   schema = z.object({
     gear_item: z
       .string()
-      .describe(
-        "The name of ONE gear item to look up (e.g., 'sleeping bag', 'tent', 'hiking boots'). Do not provide multiple items."
-      ),
+      .describe("Single gear item name (e.g., 'sleeping bag', 'tent')"),
   });
 
   async _call({ gear_item }) {
-    console.log(`🛠️ Looking up gear weight for: ${gear_item}`);
+    console.log(`🛠️ Looking up: ${gear_item}`);
 
-    // Validate that it's a single item (basic check)
+    // Prevent malformed input
     if (gear_item.includes("}{") || gear_item.startsWith("{")) {
-      // console.log(`⚠️ Invalid gear_item format detected: ${gear_item}`);
       return JSON.stringify({
-        error: "Invalid format - please lookup one item at a time",
+        error: "Invalid format - single item only",
         item: gear_item,
       });
     }
 
     const result = lookup_gear_weight(gear_item);
-    console.log(`✅ Gear lookup result:`, result);
+    console.log(`✅ Result: ${result.weight}kg`);
     return JSON.stringify(result);
   }
 }
+
 class HikingDifficultyTool extends StructuredTool {
   name = "calculate_hiking_difficulty";
-  description =
-    "Calculate hiking difficulty score based on distance, elevation gain, and terrain type to recommend appropriate gear";
-
+  description = "Calculate hiking difficulty to recommend appropriate gear";
   schema = z.object({
-    distance_km: z.number().describe("Total hiking distance in kilometers"),
-    elevation_gain_m: z.number().describe("Total elevation gain in meters"),
-    terrain_type: z
-      .string()
-      .describe(
-        "Type of terrain (trail, off-trail, technical, scrambling, mountaineering)"
-      ),
+    distance_km: z.number(),
+    elevation_gain_m: z.number(),
+    terrain_type: z.string(),
   });
 
   async _call({ distance_km, elevation_gain_m, terrain_type }) {
     console.log(
-      `🛠️ Calculating hiking difficulty for: ${distance_km}km, ${elevation_gain_m}m elevation, ${terrain_type} terrain`
+      `🛠️ Calculating difficulty: ${distance_km}km, ${elevation_gain_m}m, ${terrain_type}`
     );
     const result = calculate_hiking_difficulty(
       distance_km,
       elevation_gain_m,
       terrain_type
     );
-    console.log(`✅ Difficulty calculation result:`, result);
+    console.log(`✅ Difficulty: ${result.difficulty_level}`);
     return JSON.stringify(result);
   }
 }
 
-// Create tool instances
-const gearWeightLookupTool = new GearWeightLookupTool();
-const hikingDifficultyTool = new HikingDifficultyTool();
-const tools = [gearWeightLookupTool, hikingDifficultyTool];
-
-// Bind tools to the model
+// Create tools and bind to model
+const tools = [new GearWeightLookupTool(), new HikingDifficultyTool()];
 const modelWithTools = ollama.bindTools(tools);
 
-// Define state schema
-const graphStateData = {
+// State schema
+const stateSchema = {
   tripType: z.string().default(""),
   climate: z.string().default(""),
   weightLimit: z.number().default(0),
@@ -115,233 +109,188 @@ const graphStateData = {
   error: z.string().optional(),
 };
 
-// Node 1: Initialize and assess trip requirements
+// Enhanced tool call processing with duplicate detection
+async function processToolCalls(messages) {
+  let currentMessages = [...messages];
+  let iterations = 0;
+  const maxIterations = 6;
+  const calledTools = new Set(); // Track called tools to prevent duplicates
+
+  while (iterations < maxIterations) {
+    const lastMessage = currentMessages[currentMessages.length - 1];
+
+    if (!lastMessage.tool_calls?.length) break;
+
+    iterations++;
+    console.log(
+      `🔧 Processing ${lastMessage.tool_calls.length} tool call(s) (iteration ${iterations})`
+    );
+
+    let hasValidCalls = false;
+
+    for (const toolCall of lastMessage.tool_calls) {
+      const tool = tools.find((t) => t.name === toolCall.name);
+
+      if (!tool) {
+        console.log(`⚠️ Skipping: ${toolCall.name}`);
+        continue;
+      }
+
+      // Check for duplicate tool calls
+      const toolKey = `${toolCall.name}:${JSON.stringify(toolCall.args)}`;
+      if (calledTools.has(toolKey)) {
+        console.log(`⚠️ Skipping duplicate: ${toolCall.name} with same args`);
+        continue;
+      }
+
+      calledTools.add(toolKey);
+      hasValidCalls = true;
+
+      try {
+        const result = await tool._call(toolCall.args);
+        currentMessages.push({
+          role: "tool",
+          content: result,
+          tool_call_id: toolCall.id,
+        });
+      } catch (error) {
+        console.error(`❌ Tool error: ${error.message}`);
+        currentMessages.push({
+          role: "tool",
+          content: JSON.stringify({ error: error.message }),
+          tool_call_id: toolCall.id,
+        });
+      }
+    }
+
+    if (!hasValidCalls) {
+      console.log("⚠️ No valid tools called, ending loop");
+      break;
+    }
+
+    // Limit tool calls - if we have 3+ successful calls, force completion
+    if (calledTools.size >= 3) {
+      console.log("🎯 Sufficient tool calls made, requesting completion");
+      break;
+    }
+
+    try {
+      const response = await modelWithTools.invoke(currentMessages);
+      currentMessages.push(response);
+    } catch (error) {
+      console.log("🔄 Falling back to non-tool model");
+      const response = await ollama.invoke(currentMessages);
+      currentMessages.push(response);
+      break;
+    }
+  }
+
+  return currentMessages;
+}
+
+// Node 1: Assess trip and start tool calls
 async function assessTripNode(state) {
   console.log("📋 Assessing trip requirements...");
 
   const { tripType, climate, weightLimit, destination } = state;
 
-  // Create initial messages with more specific instructions
   const messages = [
     {
       role: "system",
       content: `${SYSTEM_MESSAGE}
 
-IMPORTANT TOOL USAGE RULES:
-- Use lookup_gear_weight tool for ONE item at a time only
-- Do not batch multiple items in a single tool call
-- Call the tool multiple times if you need weights for multiple items
-- After getting all necessary weights, provide the final JSON packing list`,
+CRITICAL RULES:
+- Use lookup_gear_weight for ONE item at a time only
+- Do NOT call the same tool with same arguments twice
+- After 2-3 tool calls, provide final JSON packing list
+- Do NOT batch multiple items in one call`,
     },
     {
       role: "user",
-      content: `Trip type: ${tripType}, Climate: ${climate}, Weight limit: ${weightLimit}kg, Destination: ${destination}. 
+      content: `Trip: ${tripType}, Climate: ${climate}, Weight limit: ${weightLimit}kg, Destination: ${destination}.
+      
+Assume: 15km distance for day hikes (25km multi-day), 800m elevation, technical terrain for mountains.
 
-      For this trip, assume typical hiking parameters:
-      - Distance: 15km for day hikes, 25km for multi-day trips  
-      - Elevation gain: 800m for moderate terrain
-      - Terrain type: trail for most destinations, technical for mountainous areas
-
-      First, calculate the hiking difficulty to understand gear requirements, then use gear weight lookups for accurate weights (one item at a time). Provide a JSON packing list optimized for this specific destination and climate conditions.`,
+First calculate hiking difficulty, then lookup 1-2 key gear weights, then provide optimized JSON packing list.`,
     },
   ];
 
   try {
-    // Invoke the model with tools
     const response = await modelWithTools.invoke(messages);
-    console.log("🤖 LLM response received",);
-
-    return {
-      messages: [...messages, response],
-    };
+    console.log("🤖 LLM response received");
+    return { messages: [...messages, response] };
   } catch (error) {
-    console.error("❌ Error in assess trip node:", error);
-    return {
-      error: `Assessment failed: ${error.message}`,
-    };
+    return { error: `Assessment failed: ${error.message}` };
   }
 }
 
-// Node 2: Generate packing list
-async function generatePackingListNode(state) {
+// Node 2: Process tools and generate final list
+async function generateListNode(state) {
   console.log("📦 Generating packing list...");
 
-  const { messages } = state;
-  let currentMessages = [...messages];
-  let iterationCount = 0;
-  const maxIterations = 15;
-
   try {
-    let lastMessage = currentMessages[currentMessages.length - 1];
+    const processedMessages = await processToolCalls(state.messages);
+    const lastMessage = processedMessages[processedMessages.length - 1];
 
-    // Process tool calls if they exist
-    while (
-      lastMessage.tool_calls &&
-      lastMessage.tool_calls.length > 0 &&
-      iterationCount < maxIterations
-    ) {
-      iterationCount++;
-      console.log(
-        `🔧 Processing ${lastMessage.tool_calls.length} tool call(s) (iteration ${iterationCount})`
-      );
-
-      let hasValidToolCalls = false;
-
-      // Execute each tool call
-      for (const toolCall of lastMessage.tool_calls) {
-        console.log(`🛠️ Executing tool: ${toolCall.name}`);
-
-        try {
-          // Find the appropriate tool
-          const tool = tools.find((t) => t.name === toolCall.name);
-          if (!tool) {
-            console.log(`⚠️ Skipping unknown tool: ${toolCall.name}`);
-            continue;
-          }
-
-          hasValidToolCalls = true;
-
-          // Execute the tool with error handling for malformed arguments
-          let result;
-          try {
-            result = await tool._call(toolCall.args);
-          } catch (toolCallError) {
-            console.log(
-              `⚠️ Tool call failed, providing error response: ${toolCallError.message}`
-            );
-            result = JSON.stringify({
-              error: `Tool call failed: ${toolCallError.message}`,
-              suggestion: "Please try calling the tool with a single item only",
-            });
-          }
-
-          // Add tool result to messages
-          currentMessages.push({
-            role: "tool",
-            content: result,
-            tool_call_id: toolCall.id,
-          });
-
-          console.log(`✅ Tool ${toolCall.name} executed successfully`);
-        } catch (toolError) {
-          console.error(`❌ Error executing tool ${toolCall.name}:`, toolError);
-          currentMessages.push({
-            role: "tool",
-            content: JSON.stringify({
-              error: `Tool execution failed: ${toolError.message}`,
-            }),
-            tool_call_id: toolCall.id,
-          });
-        }
-      }
-
-      // If no valid tools were called, break to prevent infinite loop
-      if (!hasValidToolCalls) {
-        console.log("⚠️ No valid tools were called, ending tool call loop");
-        break;
-      }
-
-      // Get next response from model with better error handling
-      console.log("🔄 Getting follow-up response from LLM...");
-      try {
-        const followUpResponse = await modelWithTools.invoke(currentMessages);
-        currentMessages.push(followUpResponse);
-        lastMessage = followUpResponse;
-      } catch (invokeError) {
-        console.error("❌ Error invoking model:", invokeError.message);
-        // If there's an error with tool calls, try without tools
-        console.log("🔄 Trying without tools...");
-        const fallbackResponse = await ollama.invoke(currentMessages);
-        currentMessages.push(fallbackResponse);
-        lastMessage = fallbackResponse;
-        break; // Exit tool call loop
-      }
-    }
-
-    if (iterationCount >= maxIterations) {
-      console.log(
-        "⚠️ Maximum iterations reached, requesting final JSON output"
-      );
-    }
-
-    // Check if we have JSON in the last message, if not, request it explicitly
-    const finalContent = lastMessage.content;
     let packingList;
 
     try {
-      // Try to extract JSON from current content
-      packingList = extractJSON(finalContent);
-      console.log("✅ Packing list found in current response");
-    } catch (jsonError) {
-      console.log(
-        "📝 No JSON found, requesting final packing list explicitly..."
-      );
+      packingList = extractJSON(lastMessage.content);
+      console.log("✅ JSON found in response");
+    } catch {
+      console.log("📝 Requesting explicit JSON...");
 
-      // Add explicit request for JSON output
-      currentMessages.push({
+      processedMessages.push({
         role: "user",
         content:
-          "Based on all the tool results above, please provide the final packing list in the exact JSON format requested. Include essential, optional, and luxury items with weights and categories. Do not use any tools, just provide the JSON.",
+          "Based on the tool results above, provide the final packing list in JSON format with essential, optional, and luxury items. Include weights and categories. Do not use any more tools.",
       });
 
-      // Get final JSON response without tools
-      const finalResponse = await ollama.invoke(currentMessages);
-      console.log("🤖 Final JSON response received");
-
+      const finalResponse = await ollama.invoke(processedMessages);
+      console.log("🤖 Final response received");
       packingList = extractJSON(finalResponse.content);
-      console.log("✅ Final packing list generated successfully");
+      console.log("✅ Final JSON generated");
     }
 
-    return {
-      messages: currentMessages,
-      packingList: packingList,
-    };
+    return { messages: processedMessages, packingList };
   } catch (error) {
-    console.error("❌ Error generating packing list:", error);
-    return {
-      error: `Packing list generation failed: ${error.message}`,
-    };
+    console.error("❌ Generation error:", error);
+    return { error: `Generation failed: ${error.message}` };
   }
 }
 
-// Create the stateGraph workflow
-const workflow = new StateGraph({channels: graphStateData});
+// Create and compile workflow
+const workflow = new StateGraph({ channels: stateSchema })
+  .addNode("assess", assessTripNode)
+  .addNode("generate", generateListNode)
+  .addEdge(START, "assess")
+  .addEdge("assess", "generate")
+  .addEdge("generate", END)
+  .compile();
 
-// Add nodes to the workflow
-workflow.addNode("assess_trip", assessTripNode);
-workflow.addNode("generate_list", generatePackingListNode);
-
-// Define the edges between the nodes
-workflow.addEdge(START, "assess_trip");
-workflow.addEdge("assess_trip", "generate_list");
-workflow.addEdge("generate_list", END);
-
-// Compile the workflow
-const workflows = workflow.compile();
-
-// Export the workflow
-export async function generatePackingListWithLangGraph(tripType, climate, weightLimit, destination) {
-  console.log("🚀 Starting LangGraph packing list generation...");
+// Main export function
+export async function generatePackingListWithLangGraph(
+  tripType,
+  climate,
+  weightLimit,
+  destination
+) {
+  console.log("🚀 Starting LangGraph workflow...");
 
   try {
-    const result = await workflows.invoke({
+    const result = await workflow.invoke({
       tripType,
       climate,
       weightLimit,
       destination,
     });
 
-    if (result.error) {
-      throw new Error(result.error);
-    }
-
-    if (!result.packingList) {
-      throw new Error("No packing list generated");
-    }
+    if (result.error) throw new Error(result.error);
+    if (!result.packingList) throw new Error("No packing list generated");
 
     return result.packingList;
   } catch (error) {
-    console.error("❌ LangGraph workflow failed:", error);
+    console.error("❌ Workflow failed:", error);
     throw error;
   }
 }
