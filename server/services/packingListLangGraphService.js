@@ -67,10 +67,39 @@ class GearWeightLookupTool extends StructuredTool {
     return JSON.stringify(result);
   }
 }
+class HikingDifficultyTool extends StructuredTool {
+  name = "calculate_hiking_difficulty";
+  description =
+    "Calculate hiking difficulty score based on distance, elevation gain, and terrain type to recommend appropriate gear";
+
+  schema = z.object({
+    distance_km: z.number().describe("Total hiking distance in kilometers"),
+    elevation_gain_m: z.number().describe("Total elevation gain in meters"),
+    terrain_type: z
+      .string()
+      .describe(
+        "Type of terrain (trail, off-trail, technical, scrambling, mountaineering)"
+      ),
+  });
+
+  async _call({ distance_km, elevation_gain_m, terrain_type }) {
+    console.log(
+      `🛠️ Calculating hiking difficulty for: ${distance_km}km, ${elevation_gain_m}m elevation, ${terrain_type} terrain`
+    );
+    const result = calculate_hiking_difficulty(
+      distance_km,
+      elevation_gain_m,
+      terrain_type
+    );
+    console.log(`✅ Difficulty calculation result:`, result);
+    return JSON.stringify(result);
+  }
+}
 
 // Create tool instances
 const gearWeightLookupTool = new GearWeightLookupTool();
-const tools = [gearWeightLookupTool];
+const hikingDifficultyTool = new HikingDifficultyTool();
+const tools = [gearWeightLookupTool, hikingDifficultyTool];
 
 // Bind tools to the model
 const modelWithTools = ollama.bindTools(tools);
@@ -151,4 +180,15 @@ workflow.addEdge(START, "assess_trip");
 workflow.addEdge("assess_trip", "generate_list");
 workflow.addEdge("generate_list", END);
 
-export const generatePackingListWithLangGraph = workflow.compile();
+const workflows = workflow.compile();
+
+export async function generatePackingListWithLangGraph(tripType, climate, weightLimit, destination) {
+  const state = {
+    tripType,
+    climate,
+    weightLimit,
+    destination,
+  };
+  const result = await workflows.invoke(state);
+  return result.packingList;
+}
