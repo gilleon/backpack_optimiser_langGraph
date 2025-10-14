@@ -40,5 +40,51 @@ export const TOOL_DEFINITIONS = [
         required: ["distance_km", "elevation_gain_m", "terrain_type"]
       }
     }
+  },
+  {
+    type: "function",
+    function: {
+      name: "optimize_for_budget",
+      description: "Optimize gear selection based on budget constraints and provide cost analysis",
+      parameters: {
+        type: "object",
+        properties: {
+          gear_list: {
+            type: "object",
+            description: "The complete gear list with essential, optional, and luxury items"
+          },
+          budget: {
+            type: "number",
+            description: "Maximum budget in USD for gear purchases"
+          }
+        },
+        required: ["gear_list", "budget"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "check_gear_compatibility",
+      description: "Check gear compatibility, identify missing essentials, and detect potential conflicts",
+      parameters: {
+        type: "object",
+        properties: {
+          gear_list: {
+            type: "object",
+            description: "The complete gear list to check for compatibility"
+          },
+          trip_type: {
+            type: "string",
+            description: "Type of trip (hiking, camping, mountaineering, backpacking)"
+          },
+          climate: {
+            type: "string",
+            description: "Climate conditions (cold, hot, wet, dry)"
+          }
+        },
+        required: ["gear_list", "trip_type", "climate"]
+      }
+    }
   }
 ];
