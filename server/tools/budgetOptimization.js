@@ -1,8 +1,6 @@
-// server/tools/budgetOptimization.js
 export function optimize_for_budget(gearList, budget) {
   console.log(`💰 Optimizing gear for budget: $${budget}`);
   
-  // Sample gear costs (in USD) - you can expand this
   const gearCosts = {
     "tent": 200,
     "sleeping bag": 150,
