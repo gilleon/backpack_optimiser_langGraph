@@ -114,7 +114,7 @@ async function processToolCalls(messages) {
   let currentMessages = [...messages];
   let iterations = 0;
   const maxIterations = 6;
-  const calledTools = new Set(); // Track called tools to prevent duplicates
+  const calledTools = new Set();
 
   while (iterations < maxIterations) {
     const lastMessage = currentMessages[currentMessages.length - 1];
@@ -176,6 +176,7 @@ async function processToolCalls(messages) {
 
     try {
       const response = await modelWithTools.invoke(currentMessages);
+      console.log("🤖 LLM response received", response);
       currentMessages.push(response);
     } catch (error) {
       console.log("🔄 Falling back to non-tool model");
@@ -217,7 +218,7 @@ First calculate hiking difficulty, then lookup 1-2 key gear weights, then provid
 
   try {
     const response = await modelWithTools.invoke(messages);
-    console.log("🤖 LLM response received");
+    console.log("🤖 LLM response received", response);
     return { messages: [...messages, response] };
   } catch (error) {
     return { error: `Assessment failed: ${error.message}` };
