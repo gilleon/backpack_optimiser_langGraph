@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ChatOllama } from "@langchain/ollama";
 import { lookup_gear_weight } from "../tools/gearLookup.js";
 import { calculate_hiking_difficulty } from "../tools/hikingDifficulty.js";
+import { check_gear_compatibility } from "../tools/gearCompatibility.js";
 import { SYSTEM_MESSAGE } from "../config/constants.js";
 
 // Initialize Ollama
@@ -94,11 +95,37 @@ class HikingDifficultyTool extends StructuredTool {
   }
 }
 
+
+class GearCompatibilityTool extends StructuredTool {
+  name = "check_gear_compatibility";
+  description = "Check gear compatibility, identify missing essentials, and detect potential conflicts";
+  schema = z.object({
+    gear_list: z.object({
+      essential: z.array(z.any()).optional(),
+      optional: z.array(z.any()).optional(),
+      luxury: z.array(z.any()).optional()
+    }),
+    trip_type: z.string(),
+    climate: z.string()
+  });
+
+  async _call({ gear_list, trip_type, climate }) {
+    console.log(`🔍 Checking compatibility for ${trip_type} in ${climate}`);
+    const result = check_gear_compatibility(gear_list, trip_type, climate);
+    console.log(`✅ Compatibility check: ${result.compatibility_level} (${result.compatibility_score}%)`);
+    return JSON.stringify(result);
+  }
+}
+
 // Create tools and bind to model
-const tools = [new GearWeightLookupTool(), new HikingDifficultyTool()];
+const tools = [
+  new GearWeightLookupTool(), 
+  new HikingDifficultyTool(),
+  new GearCompatibilityTool()
+];
 const modelWithTools = ollama.bindTools(tools);
 
-// State schema
+// Enhanced state schema with decision-making fields
 const stateSchema = {
   tripType: z.string().default(""),
   climate: z.string().default(""),
@@ -107,6 +134,14 @@ const stateSchema = {
   messages: z.array(z.any()).default([]),
   packingList: z.any().optional(),
   error: z.string().optional(),
+  
+  // New decision-making fields
+  difficultyAssessment: z.any().optional(),
+  compatibilityCheck: z.any().optional(),
+  decisionPath: z.string().default("initial"),
+  needsCompatibilityCheck: z.boolean().default(false),
+  researchComplete: z.boolean().default(false),
+  finalRecommendations: z.any().optional()
 };
 
 // Enhanced tool call processing with duplicate detection
@@ -219,7 +254,31 @@ First calculate hiking difficulty, then lookup 1-2 key gear weights, then provid
   try {
     const response = await modelWithTools.invoke(messages);
     console.log("🤖 LLM response received", response);
-    return { messages: [...messages, response] };
+    
+    // Process tool calls to extract difficulty assessment
+    const processedMessages = await processToolCalls([...messages, response]);
+    
+    // Extract difficulty assessment from tool results
+    const difficultyAssessment = processedMessages
+      .filter(msg => msg.role === "tool" && msg.content)
+      .map(msg => {
+        try {
+          const result = JSON.parse(msg.content);
+          if (result.difficulty_level) {
+            return result;
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      })
+      .find(result => result !== null);
+
+    return { 
+      messages: processedMessages,
+      difficultyAssessment: difficultyAssessment || { difficulty_level: "Moderate", difficulty_score: 5 },
+      decisionPath: "difficulty_assessed"
+    };
   } catch (error) {
     return { error: `Assessment failed: ${error.message}` };
   }
@@ -253,20 +312,207 @@ async function generateListNode(state) {
       console.log("✅ Final JSON generated");
     }
 
-    return { messages: processedMessages, packingList };
+    return { 
+      messages: processedMessages, 
+      packingList,
+      decisionPath: "initial_generation_complete"
+    };
   } catch (error) {
     console.error("❌ Generation error:", error);
     return { error: `Generation failed: ${error.message}` };
   }
 }
 
-// Create and compile workflow
+
+// Node 4: Compatibility Check
+async function compatibilityCheckNode(state) {
+  console.log("🔍 Checking gear compatibility...");
+  
+  const { packingList, tripType, climate } = state;
+  
+  // Call compatibility check tool directly with proper parameters
+  try {
+    const compatibilityTool = tools.find(tool => tool.name === "check_gear_compatibility");
+    if (!compatibilityTool) {
+      throw new Error("Compatibility check tool not found");
+    }
+
+    // Call the tool directly with proper parameters
+    const compatibilityResult = await compatibilityTool._call({
+      gear_list: packingList,
+      trip_type: tripType,
+      climate: climate
+    });
+
+    const compatibilityCheck = JSON.parse(compatibilityResult);
+    console.log(`✅ Compatibility check: ${compatibilityCheck.compatibility_level} (${compatibilityCheck.compatibility_score}%)`);
+
+    return { 
+      compatibilityCheck: compatibilityCheck,
+      decisionPath: "compatibility_checked"
+    };
+  } catch (error) {
+    console.error("Compatibility check error:", error);
+    return { 
+      compatibilityCheck: { 
+        compatibility_score: 100, 
+        compatibility_level: "excellent",
+        error: error.message 
+      },
+      decisionPath: "compatibility_checked"
+    };
+  }
+}
+
+// Node 5: Decision Router
+async function decisionRouterNode(state) {
+  console.log("🤔 Making routing decisions...");
+  
+  const { 
+    difficultyAssessment, 
+    compatibilityCheck, 
+    researchComplete,
+    packingList,
+    decisionPath 
+  } = state;
+
+  console.log("Current state:", {
+    hasDifficulty: !!difficultyAssessment,
+    hasPackingList: !!packingList,
+    hasCompatibilityCheck: !!compatibilityCheck,
+    researchComplete,
+    currentPath: decisionPath
+  });
+
+  // Decision logic based on current state
+  if (!difficultyAssessment) {
+    console.log("→ Routing to difficulty assessment");
+    return { decisionPath: "difficulty_assessment" };
+  }
+  
+  if (!packingList) {
+    console.log("→ Routing to initial packing list generation");
+    return { decisionPath: "initial_generation" };
+  }
+  
+  if (!compatibilityCheck) {
+    console.log("→ Routing to compatibility check");
+    return { decisionPath: "compatibility_check" };
+  }
+  
+  // Check if we need more research based on results
+  const needsMoreResearch = 
+    (compatibilityCheck && compatibilityCheck.compatibility_score < 70) ||
+    (difficultyAssessment && difficultyAssessment.difficulty_level === "Expert");
+  
+  if (needsMoreResearch && !researchComplete) {
+    console.log("→ Routing to additional research");
+    return { decisionPath: "additional_research" };
+  }
+  
+  // If we have all analyses and don't need more research, go to final optimization
+  if (difficultyAssessment && packingList && compatibilityCheck) {
+    console.log("→ All analyses complete, routing to final optimization");
+    return { decisionPath: "final_optimization" };
+  }
+  
+  // Fallback - should not reach here
+  console.log("→ Fallback: routing to final optimization");
+  return { decisionPath: "final_optimization" };
+}
+
+// Node 6: Additional Research
+async function additionalResearchNode(state) {
+  console.log("🔬 Conducting additional research...");
+  
+  const { 
+    difficultyAssessment, 
+    compatibilityCheck,
+    packingList,
+    tripType,
+    climate 
+  } = state;
+
+  let researchFocus = [];
+  
+  // Determine what needs more research
+  if (compatibilityCheck && compatibilityCheck.compatibility_score < 70) {
+    researchFocus.push("gear compatibility");
+  }
+  if (difficultyAssessment && difficultyAssessment.difficulty_level === "Expert") {
+    researchFocus.push("safety equipment");
+  }
+
+  const messages = [
+    {
+      role: "system",
+      content: `Conduct additional research to improve the packing list. Focus on: ${researchFocus.join(", ")}. Use available tools to gather more information and refine recommendations.`
+    },
+    {
+      role: "user",
+      content: `Current packing list needs improvement in: ${researchFocus.join(", ")}. Please research and provide better recommendations.`
+    }
+  ];
+
+  try {
+    const response = await modelWithTools.invoke(messages);
+    const processedMessages = await processToolCalls([...messages, response]);
+    
+    return { 
+      messages: processedMessages,
+      researchComplete: true,
+      decisionPath: "research_complete"
+    };
+  } catch (error) {
+    return { error: `Additional research failed: ${error.message}` };
+  }
+}
+
+// Node 7: Final Optimization
+async function finalOptimizationNode(state) {
+  console.log("🎯 Final optimization and recommendations...");
+  
+  const { 
+    difficultyAssessment, 
+    compatibilityCheck,
+    packingList 
+  } = state;
+
+  // Generate final recommendations based on all analysis
+  const finalRecommendations = {
+    difficulty_based: difficultyAssessment,
+    compatibility_check: compatibilityCheck,
+    optimized_packing_list: packingList,
+    summary: {
+      total_weight: Object.values(packingList || {}).flat().reduce((sum, item) => sum + (item.weight || 0), 0),
+      compatibility_score: compatibilityCheck?.compatibility_score || 100,
+      difficulty_level: difficultyAssessment?.difficulty_level || "Moderate"
+    }
+  };
+
+  return { 
+    finalRecommendations,
+    decisionPath: "complete"
+  };
+}
+
+// Note: Router function removed - using linear flow to prevent recursion issues
+
+// Simplified workflow to prevent recursion issues
 const workflow = new StateGraph({ channels: stateSchema })
   .addNode("assess", assessTripNode)
   .addNode("generate", generateListNode)
+  .addNode("compatibility", compatibilityCheckNode)
+  .addNode("optimize", finalOptimizationNode)
+  .addNode("final", (state) => ({ ...state, decisionPath: "complete" }))
+  
+  // Linear flow to prevent recursion
   .addEdge(START, "assess")
   .addEdge("assess", "generate")
-  .addEdge("generate", END)
+  .addEdge("generate", "compatibility")
+  .addEdge("compatibility", "optimize")
+  .addEdge("optimize", "final")
+  .addEdge("final", END)
   .compile();
 
 // Main export function
@@ -276,7 +522,7 @@ export async function generatePackingListWithLangGraph(
   weightLimit,
   destination
 ) {
-  console.log("🚀 Starting LangGraph workflow...");
+  console.log("🚀 Starting enhanced LangGraph workflow with decision-making...");
 
   try {
     const result = await workflow.invoke({
@@ -284,14 +530,25 @@ export async function generatePackingListWithLangGraph(
       climate,
       weightLimit,
       destination,
+      decisionPath: "initial"
+    }, {
+      recursionLimit: 50
     });
 
     if (result.error) throw new Error(result.error);
-    if (!result.packingList) throw new Error("No packing list generated");
-
-    return result.packingList;
+    
+    // Return the final optimized packing list with all analysis
+    return {
+      packingList: result.packingList || result.finalRecommendations?.optimized_packing_list,
+      analysis: {
+        difficulty: result.difficultyAssessment,
+        compatibility: result.compatibilityCheck,
+        finalRecommendations: result.finalRecommendations
+      },
+      decisionPath: result.decisionPath
+    };
   } catch (error) {
-    console.error("❌ Workflow failed:", error);
+    console.error("❌ Enhanced workflow failed:", error);
     throw error;
   }
 }
