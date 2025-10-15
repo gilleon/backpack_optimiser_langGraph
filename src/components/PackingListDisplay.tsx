@@ -1,8 +1,8 @@
-import React from 'react';
 import { FaHiking } from 'react-icons/fa';
 import { MdError } from 'react-icons/md';
 import { PackingListGroup } from './PackingListGroup';
 import { Icon } from '../utils/iconUtils';
+import { DifficultyResult, CompatibilityResult, FinalRecommendations } from '../types/decision';
 
 interface PackingListItem {
   item: string;
@@ -26,15 +26,21 @@ interface PackingListDisplayProps {
   onToggleOwned: (item: string) => void;
   totalWeight: number;
   ownedWeight: number;
+  analysis?: {
+    difficulty?: DifficultyResult;
+    compatibility?: CompatibilityResult;
+    finalRecommendations?: FinalRecommendations;
+  };
 }
 
-export const PackingListDisplay: React.FC<PackingListDisplayProps> = ({
+export const PackingListDisplay = ({
   packingList,
   owned,
   onToggleOwned,
   totalWeight,
   ownedWeight,
-}) => {
+  analysis,
+}: PackingListDisplayProps) => {
   if (packingList?.error) {
     return (
       <div className="bg-white rounded-xl shadow-lg p-6">
@@ -81,6 +87,27 @@ export const PackingListDisplay: React.FC<PackingListDisplayProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Analysis Insights */}
+      {analysis && (
+        <div className="mb-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
+          <h4 className="font-medium text-blue-900 mb-2">AI Insights</h4>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+            {analysis.difficulty && (
+              <div>
+                <span className="font-medium text-blue-800">Difficulty: </span>
+                <span className="text-blue-700">{analysis.difficulty.difficulty_level}</span>
+              </div>
+            )}
+            {analysis.compatibility && (
+              <div>
+                <span className="font-medium text-blue-800">Compatibility: </span>
+                <span className="text-blue-700">{analysis.compatibility.compatibility_level}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {["essential", "optional", "luxury"].map((group) => (
         <PackingListGroup
