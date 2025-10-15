@@ -1,4 +1,5 @@
 import React from 'react';
+import { IconType } from 'react-icons';
 import {
   FaExclamationTriangle,
   FaStar,
@@ -20,8 +21,15 @@ import {
   BiHome
 } from "react-icons/bi";
 
-export const Icon = ({ component, ...props }: { component: any; [key: string]: any }) => 
-  React.createElement(component, props);
+interface IconProps {
+  component: IconType;
+  [key: string]: any;
+}
+
+export const Icon = ({ component, ...props }: IconProps) => {
+  const Component = component as React.ComponentType<any>;
+  return <Component {...props} />;
+};
 
 export const getCategoryIcon = (category: string) => {
   const iconProps = { className: "w-3 h-3" };
