@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { FaClipboardList, FaWeight } from 'react-icons/fa';
 import { MdLocationOn } from 'react-icons/md';
 import { tripTypes, climates, destinations } from '../utils/constants';
+import { Icon } from '../utils/iconUtils';
 
 interface TripFormProps {
   onSubmit: (tripType: string, climate: string, weightLimit: number, destination: string) => void;
@@ -24,7 +25,7 @@ export const TripForm = ({ onSubmit, loading }: TripFormProps) => {
   return (
     <div className="bg-white rounded-xl shadow-lg p-6">
       <div className="flex items-center mb-6">
-        {React.createElement(FaClipboardList as any, { className: "text-2xl mr-3 text-blue-600" })}
+        <Icon component={FaClipboardList} className="text-2xl mr-3 text-blue-600" />
         <h2 className="text-xl font-semibold text-gray-900">Trip Details</h2>
       </div>
 
@@ -39,7 +40,9 @@ export const TripForm = ({ onSubmit, loading }: TripFormProps) => {
             onChange={(e) => setTripType(e.target.value)}
           >
             {tripTypes.map((type) => (
-              <option key={type} value={type}>{type}</option>
+              <option key={type} value={type}>
+                {type}
+              </option>
             ))}
           </select>
         </div>
@@ -54,14 +57,16 @@ export const TripForm = ({ onSubmit, loading }: TripFormProps) => {
             onChange={(e) => setClimate(e.target.value)}
           >
             {climates.map((c) => (
-              <option key={c} value={c}>{c}</option>
+              <option key={c} value={c}>
+                {c}
+              </option>
             ))}
           </select>
         </div>
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-2">
-            {React.createElement(MdLocationOn as any, { className: "inline w-4 h-4 mr-1" })}
+            <Icon component={MdLocationOn} className="inline w-4 h-4 mr-1" />
             Destination
           </label>
           <select
@@ -70,7 +75,9 @@ export const TripForm = ({ onSubmit, loading }: TripFormProps) => {
             onChange={(e) => setDestination(e.target.value)}
           >
             {destinations.map((dest) => (
-              <option key={dest} value={dest}>{dest}</option>
+              <option key={dest} value={dest}>
+                {dest}
+              </option>
             ))}
           </select>
         </div>
@@ -93,7 +100,7 @@ export const TripForm = ({ onSubmit, loading }: TripFormProps) => {
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-2">
-            {React.createElement(FaWeight as any, { className: "inline w-4 h-4 mr-1" })}
+            <Icon component={FaWeight} className="inline w-4 h-4 mr-1" />
             Weight Limit (kg)
           </label>
           <input
@@ -105,6 +112,7 @@ export const TripForm = ({ onSubmit, loading }: TripFormProps) => {
             onChange={(e) => setWeightLimit(Number(e.target.value))}
           />
         </div>
+
 
         <button
           type="submit"
