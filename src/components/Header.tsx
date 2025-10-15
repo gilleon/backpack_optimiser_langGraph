@@ -1,5 +1,5 @@
-import React from 'react';
 import { FaHiking } from 'react-icons/fa';
+import { Icon } from '../utils/iconUtils';
 
 export const Header = () => {
   return (
@@ -7,7 +7,7 @@ export const Header = () => {
       <div className="max-w-7xl mx-auto px-6 py-4">
         <div className="flex items-center">
           <div className="w-10 h-10 bg-gradient-to-r from-green-500 to-blue-500 rounded-lg flex items-center justify-center mr-3">
-            {React.createElement(FaHiking as any, { className: "text-white text-xl" })}
+            <Icon component={FaHiking} className="text-white text-xl" />
           </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">
